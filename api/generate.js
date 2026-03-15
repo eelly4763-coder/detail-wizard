@@ -2,7 +2,6 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   const { name, category, features, target, extra, bg, model, tone, pages, imageBase64, imageType } = req.body;
-
   if (!name || !features) return res.status(400).json({ error: '제품명과 핵심 특징은 필수입니다.' });
 
   const pageCount = pages === 'auto' ? '제품에 최적인 4~7장을 AI가 결정' : `정확히 ${pages}장`;
@@ -22,9 +21,9 @@ ${imageBase64 ? '업로드된 제품 이미지와 ' : ''}아래 정보를 바탕
 - 모델 포함: ${model}
 - 톤 앤 매너: ${tone}
 - 페이지 수: ${pageCount}
-- 이미지 비율: 9:16 (모바일 상세페이지 최적화)
+- 이미지 비율: 9:16
 
-순수 JSON만 출력하세요 (다른 텍스트 없이):
+순수 JSON만 출력하세요:
 {
   "product_summary": "제품 핵심 분석 2문장",
   "total_pages": 숫자,
@@ -43,11 +42,11 @@ ${imageBase64 ? '업로드된 제품 이미지와 ' : ''}아래 정보를 바탕
       "subheadline": "서브카피 25자 이내",
       "body_copy": "본문 카피 1-2문장",
       "key_points": ["포인트1", "포인트2", "포인트3"],
-      "cta": "CTA 문구 8자 이내",
-      "image_direction": "이미지 연출 방향 20자 이내",
-      "layout_style": "레이아웃 스타일 15자 이내",
-      "style_color": "색상/스타일 방향 15자 이내",
-      "compliance": "주의사항 (없으면 빈 문자열)"
+      "cta": "CTA 8자 이내",
+      "image_direction": "이미지 연출 20자 이내",
+      "layout_style": "레이아웃 15자 이내",
+      "style_color": "색상/스타일 15자 이내",
+      "compliance": ""
     }
   ],
   "final_cta": {
@@ -57,35 +56,31 @@ ${imageBase64 ? '업로드된 제품 이미지와 ' : ''}아래 정보를 바탕
   }
 }`;
 
-  const content = imageBase64 ? [
-    { type: 'image', source: { type: 'base64', media_type: imageType, data: imageBase64 } },
-    { type: 'text', text: prompt }
-  ] : prompt;
-
   try {
-    const response = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': process.env.ANTHROPIC_API_KEY,
-        'anthropic-version': '2023-06-01'
-      },
-      body: JSON.stringify({
-        model: 'claude-sonnet-4-20250514',
-        max_tokens: 3000,
-        messages: [{ role: 'user', content }]
-      })
-    });
+    const parts = [];
+    if (imageBase64) {
+      parts.push({ inlineData: { mimeType: imageType, data: imageBase64 } });
+    }
+    parts.push({ text: prompt });
+
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${process.env.GEMINI_API_KEY}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ parts }] })
+      }
+    );
 
     if (!response.ok) {
       const err = await response.json();
-      return res.status(response.status).json({ error: err.error?.message || 'API 오류' });
+      throw new Error(err.error?.message || `API 오류 (${response.status})`);
     }
 
     const data = await response.json();
-    const raw = data.content?.[0]?.text || '';
+    const raw = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
     const match = raw.match(/\{[\s\S]*\}/);
-    if (!match) return res.status(500).json({ error: '응답 파싱 실패' });
+    if (!match) throw new Error('응답 파싱 실패');
 
     const result = JSON.parse(match[0]);
     return res.status(200).json(result);
